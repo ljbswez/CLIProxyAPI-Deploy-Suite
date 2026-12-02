@@ -352,9 +352,47 @@ def build_api_keys_payload() -> dict:
     return {"keys": enriched, "summary": summary}
 
 
+def is_sub_active(s: dict) -> bool:
+    if not s.get("enabled", True):
+        return False
+    if s.get("source_type") == "file":
+        return bool(s.get("id"))
+    return bool(s.get("url"))
+
+
+def extract_proxies_yaml(raw_text: str) -> tuple:
+    """Extract a clean Mihomo proxy-provider YAML containing only `proxies:` from any Clash/Mihomo YAML."""
+    text = (raw_text or "").lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    lines = text.split("\n")
+    start_idx = None
+    for idx, line in enumerate(lines):
+        if re.match(r"^proxies\s*:\s*(#.*)?$", line):
+            start_idx = idx
+            break
+    if start_idx is None:
+        raise ValueError("YAML 文件中未找到顶层 `proxies:` 节点列表")
+
+    block = ["proxies:"]
+    node_names = []
+    for line in lines[start_idx + 1:]:
+        # Stop at the next top-level YAML key (column 0, non-comment, non-blank, non-list)
+        if line and not line[0].isspace() and not line.startswith("#") and not line.startswith("-"):
+            break
+        block.append(line)
+        m_name = re.search(r"(?:^|\s)name\s*:\s*['\"]?([^,'\"}\n#]+)", line)
+        if m_name and (re.match(r"^\s*-\s+", line) or re.match(r"^\s+name\s*:", line)):
+            node_names.append(m_name.group(1).strip())
+
+    # Ensure at least one proxy item exists
+    has_item = any(re.match(r"^\s*-\s+\S", l) for l in block[1:])
+    if not has_item:
+        raise ValueError("`proxies:` 列表为空，请检查 YAML 内容")
+    return "\n".join(block).rstrip() + "\n", node_names
+
+
 def compute_listener_plan(subs_data: dict):
     """Keep each group's port reserved when subscriptions are disabled or removed."""
-    subs = [s for s in subs_data.get("subscriptions", []) if s.get("enabled", True) and s.get("url")]
+    subs = [s for s in subs_data.get("subscriptions", []) if is_sub_active(s)]
     listeners = []
     ports = subs_data.setdefault("listener_ports", {})
     used_ports = set(ports.values())
@@ -400,9 +438,9 @@ def compute_listener_plan(subs_data: dict):
 
 
 def render_mihomo_yaml(subs_data: dict, secret: str) -> str:
-    subs = [s for s in subs_data.get("subscriptions", []) if s.get("enabled", True) and s.get("url")]
+    subs = [s for s in subs_data.get("subscriptions", []) if is_sub_active(s)]
     if not subs:
-        raise ValueError("至少需要保留 1 条已启用的订阅链接")
+        raise ValueError("至少需要保留 1 条已启用的订阅或本地 YAML 配置")
 
     listeners = compute_listener_plan(subs_data)
 
@@ -444,26 +482,40 @@ def render_mihomo_yaml(subs_data: dict, secret: str) -> str:
         sid = re.sub(r"[^a-zA-Z0-9_-]", "", str(s.get("id") or f"sub{idx}")) or f"sub{idx}"
         pname = f"provider_{sid}"
         sname = str(s.get("name") or f"订阅{idx}").strip()
-        url = str(s["url"]).strip()
-        interval = max(600, int(s.get("interval") or 21600))
         prefix = f"[{sname}] "
+        is_file = s.get("source_type") == "file"
 
-        lines.extend([
-            f"  {pname}:",
-            "    type: http",
-            f"    url: {yq(url)}",
-            f"    path: {yq(f'./providers/{sid}.yaml')}",
-            f"    interval: {interval}",
-            "    header:",
-            "      User-Agent:",
-            '      - "clash-verge/v2.0.0"',
-            "    override:",
-            f"      additional-prefix: {yq(prefix)}",
-            "    health-check:",
-            "      enable: true",
-            "      url: https://www.gstatic.com/generate_204",
-            "      interval: 300",
-        ])
+        if is_file:
+            lines.extend([
+                f"  {pname}:",
+                "    type: file",
+                f"    path: {yq(f'./providers/{sid}.yaml')}",
+                "    override:",
+                f"      additional-prefix: {yq(prefix)}",
+                "    health-check:",
+                "      enable: true",
+                "      url: https://www.gstatic.com/generate_204",
+                "      interval: 300",
+            ])
+        else:
+            url = str(s["url"]).strip()
+            interval = max(600, int(s.get("interval") or 21600))
+            lines.extend([
+                f"  {pname}:",
+                "    type: http",
+                f"    url: {yq(url)}",
+                f"    path: {yq(f'./providers/{sid}.yaml')}",
+                f"    interval: {interval}",
+                "    header:",
+                "      User-Agent:",
+                '      - "clash-verge/v2.0.0"',
+                "    override:",
+                f"      additional-prefix: {yq(prefix)}",
+                "    health-check:",
+                "      enable: true",
+                "      url: https://www.gstatic.com/generate_204",
+                "      interval: 300",
+            ])
 
         if s.get("include_in_jp_auto", True):
             jp_auto_providers.append(pname)
@@ -968,7 +1020,12 @@ class Handler(BaseHTTPRequestHandler):
             subs_out = []
             for s in subs_data.get("subscriptions", []):
                 sc = dict(s)
-                sc["url_masked"] = mask_url(sc.pop("url", ""))
+                if sc.get("source_type") == "file":
+                    sc.pop("url", None)
+                    sc["url_masked"] = f"本地文件: {sc.get('filename') or (str(sc.get('id', '')) + '.yaml')}"
+                else:
+                    sc["source_type"] = "url"
+                    sc["url_masked"] = mask_url(sc.pop("url", ""))
                 subs_out.append(sc)
             current_group, current_leaf, top_options = "", "", []
             providers_info = {}
@@ -1316,12 +1373,53 @@ class Handler(BaseHTTPRequestHandler):
 
             if parsed.path == "/api/subscriptions":
                 body = self._read_json()
+                source_type = str(body.get("source_type") or ("file" if body.get("yaml_content") else "url")).strip().lower()
+                subs_data = load_subs()
+                existing_ids = {s.get("id") for s in subs_data["subscriptions"]}
+
+                if source_type == "file":
+                    raw_yaml = str(body.get("yaml_content") or "")
+                    filename = os.path.basename(str(body.get("filename") or "").strip()) or "local-clash.yaml"
+                    name = str(body.get("name") or "").strip() or pathlib.Path(filename).stem
+                    if not raw_yaml.strip():
+                        return self._send_json(400, {"error": "请上传或粘贴 Clash/Mihomo YAML 文件内容"})
+                    try:
+                        clean_yaml, node_names = extract_proxies_yaml(raw_yaml)
+                    except ValueError as ve:
+                        return self._send_json(400, {"error": str(ve)})
+
+                    i = 1
+                    while f"local{i}" in existing_ids:
+                        i += 1
+                    sid = f"local{i}"
+                    prov_dir = JP_DIR / "providers"
+                    prov_dir.mkdir(parents=True, exist_ok=True)
+                    prov_file = prov_dir / f"{sid}.yaml"
+                    prov_file.write_text(clean_yaml, encoding="utf-8")
+                    os.chmod(prov_file, 0o600)
+
+                    subs_data["subscriptions"].append({
+                        "id": sid,
+                        "name": name,
+                        "source_type": "file",
+                        "filename": filename,
+                        "enabled": True,
+                        "include_in_jp_auto": bool(body.get("include_in_jp_auto", False)),
+                        "jp_filter": DEFAULT_JP_FILTER,
+                        "jp_exclude": DEFAULT_JP_EXCLUDE,
+                        "updated_at": int(time.time()),
+                    })
+                    try:
+                        apply_subscriptions(subs_data, reload_mihomo=True)
+                    except Exception as e:
+                        prov_file.unlink(missing_ok=True)
+                        raise e
+                    return self._send_json(200, {"ok": True, "id": sid, "node_count": len(node_names), "nodes": node_names[:20]})
+
                 name = str(body.get("name", "")).strip()
                 url = str(body.get("url", "")).strip()
                 if not name or not re.match(r"^https?://", url):
                     return self._send_json(400, {"error": "请输入有效的订阅名称和 http(s) 订阅链接"})
-                subs_data = load_subs()
-                existing_ids = {s.get("id") for s in subs_data["subscriptions"]}
                 i = 1
                 while f"sub{i}" in existing_ids:
                     i += 1
@@ -1329,6 +1427,7 @@ class Handler(BaseHTTPRequestHandler):
                 subs_data["subscriptions"].append({
                     "id": sid,
                     "name": name,
+                    "source_type": "url",
                     "url": url,
                     "enabled": True,
                     "interval": max(600, int(body.get("interval") or 21600)),
@@ -1438,6 +1537,19 @@ class Handler(BaseHTTPRequestHandler):
                     for k in ("name", "enabled", "include_in_jp_auto", "interval"):
                         if k in body:
                             s[k] = body[k]
+                    if "yaml_content" in body and s.get("source_type") == "file":
+                        try:
+                            clean_yaml, _ = extract_proxies_yaml(str(body["yaml_content"] or ""))
+                        except ValueError as ve:
+                            return self._send_json(400, {"error": str(ve)})
+                        prov_dir = JP_DIR / "providers"
+                        prov_dir.mkdir(parents=True, exist_ok=True)
+                        prov_file = prov_dir / f"{sid}.yaml"
+                        prov_file.write_text(clean_yaml, encoding="utf-8")
+                        os.chmod(prov_file, 0o600)
+                        if body.get("filename"):
+                            s["filename"] = os.path.basename(str(body["filename"]).strip())
+                        s["updated_at"] = int(time.time())
                     found = True
                     break
             if not found:
@@ -1497,10 +1609,13 @@ class Handler(BaseHTTPRequestHandler):
         try:
             subs_data = load_subs()
             before = len(subs_data["subscriptions"])
+            removed_subs = [s for s in subs_data["subscriptions"] if s.get("id") == sid]
             subs_data["subscriptions"] = [s for s in subs_data["subscriptions"] if s.get("id") != sid]
             if len(subs_data["subscriptions"]) == before:
                 return self._send_json(404, {"error": "订阅不存在"})
             apply_subscriptions(subs_data, reload_mihomo=True)
+            if removed_subs and removed_subs[0].get("source_type") == "file":
+                (JP_DIR / "providers" / f"{sid}.yaml").unlink(missing_ok=True)
             return self._send_json(200, {"ok": True})
         except Exception as e:
             return self._send_json(500, {"error": str(e)})

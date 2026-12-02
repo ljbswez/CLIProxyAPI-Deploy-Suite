@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v1.2.0] - 2026-12-03
+
+### Added
+- **Local Clash/Mihomo YAML Import (`type: file` provider)**:
+  - Upload or paste local `.yaml` / `.yml` Clash configuration files directly in **代理管理 → 订阅导入与分组** (automatically extracts `proxies:` from full Clash profiles, creates a dedicated Mihomo listener port, and supports in-place file replacement).
+
 ## [v1.1.0] - 2026-12-02
 
 ### Added

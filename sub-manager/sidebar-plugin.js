@@ -1332,11 +1332,11 @@
       </div>
 
       <div class="cpa-ext-card">
-        <div class="cpa-ext-card-title">已导入订阅链接（增删后自动同步专属分组与代理端口）</div>
+        <div class="cpa-ext-card-title">已导入订阅与本地 YAML 配置（增删后自动同步专属分组与代理端口）</div>
         <div class="cpa-ext-table-wrap">
           <table class="cpa-ext-table">
             <thead>
-              <tr><th>订阅名称</th><th>订阅地址</th><th>识别节点 / 更新时间</th><th>日本专线优选</th><th>状态</th><th>操作</th></tr>
+              <tr><th>名称 / 来源</th><th>订阅地址 / 文件名</th><th>识别节点 / 更新时间</th><th>日本专线优选</th><th>状态</th><th>操作</th></tr>
             </thead>
             <tbody id="cpa-ext-sub-rows"><tr><td colspan="6" class="cpa-ext-muted">加载中...</td></tr></tbody>
           </table>
@@ -1344,21 +1344,47 @@
       </div>
 
       <div class="cpa-ext-card">
-        <div class="cpa-ext-card-title">导入新 Clash 订阅链接</div>
-        <div class="cpa-ext-row" style="margin-bottom:10px">
-          <input type="text" id="cpa-ext-new-name" class="cpa-ext-input" placeholder="订阅名称（如：机场C）" style="max-width:220px">
-          <input type="text" id="cpa-ext-new-url" class="cpa-ext-input" placeholder="粘贴 Clash 订阅链接（https://...）" style="flex:1">
+        <div class="cpa-ext-card-title">
+          <span>导入新代理源（支持远程 Clash 订阅链接 / 本地 Clash YAML 文件）</span>
+          <div class="cpa-ext-tabs" id="cpa-ext-import-tabs">
+            <button type="button" class="cpa-ext-chip active" data-imode="file">本地 YAML 文件</button>
+            <button type="button" class="cpa-ext-chip" data-imode="url">远程订阅链接</button>
+          </div>
         </div>
-        <div class="cpa-ext-row">
-          <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer">
-            <input type="checkbox" id="cpa-ext-new-jp" checked> 自动筛选非 CDN 日本专线并生成专属日本优选代理端口
-          </label>
-          <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px">
-            刷新间隔(秒) <input type="number" id="cpa-ext-new-int" class="cpa-ext-input" value="21600" min="600" style="width:96px;min-width:96px">
-          </label>
-          <button class="cpa-ext-btn cpa-ext-btn-primary" id="cpa-ext-add-btn">导入并应用</button>
+
+        <div id="cpa-ext-import-file-box">
+          <div class="cpa-ext-row" style="margin-bottom:10px;gap:10px;align-items:center">
+            <input type="text" id="cpa-ext-file-name" class="cpa-ext-input" placeholder="名称（选文件后自动填充，如：自建节点）" style="max-width:260px">
+            <input type="file" id="cpa-ext-file-input" accept=".yaml,.yml,.txt" style="display:none">
+            <button type="button" class="cpa-ext-btn" id="cpa-ext-file-pick">选择本地 .yaml 文件</button>
+            <span class="cpa-ext-muted" id="cpa-ext-file-picked">支持 Clash / Mihomo 完整配置或仅含 proxies 段落的 YAML（如 my-nodes.yaml）</span>
+          </div>
+          <textarea id="cpa-ext-file-content" class="cpa-ext-input cpa-ext-mono" rows="6" style="width:100%;font-size:12px;resize:vertical;margin-bottom:10px" placeholder="选择本地 .yaml 文件后将自动填入内容，也可直接粘贴包含 proxies: 的 Clash/Mihomo YAML 配置..."></textarea>
+          <div class="cpa-ext-row" style="justify-content:space-between">
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer">
+              <input type="checkbox" id="cpa-ext-file-jp"> 同时按「日本|JP」关键字筛选生成日本优选组（自建/GCP 等非日本命名节点保持不勾选即可）
+            </label>
+            <button class="cpa-ext-btn cpa-ext-btn-primary" id="cpa-ext-file-add-btn">导入本地 YAML 并生成专属端口</button>
+          </div>
+        </div>
+
+        <div id="cpa-ext-import-url-box" style="display:none">
+          <div class="cpa-ext-row" style="margin-bottom:10px">
+            <input type="text" id="cpa-ext-new-name" class="cpa-ext-input" placeholder="订阅名称（如：机场C）" style="max-width:220px">
+            <input type="text" id="cpa-ext-new-url" class="cpa-ext-input" placeholder="粘贴 Clash 订阅链接（https://...）" style="flex:1">
+          </div>
+          <div class="cpa-ext-row">
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer">
+              <input type="checkbox" id="cpa-ext-new-jp" checked> 自动筛选非 CDN 日本专线并生成专属日本优选代理端口
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px">
+              刷新间隔(秒) <input type="number" id="cpa-ext-new-int" class="cpa-ext-input" value="21600" min="600" style="width:96px;min-width:96px">
+            </label>
+            <button class="cpa-ext-btn cpa-ext-btn-primary" id="cpa-ext-add-btn">导入并应用</button>
+          </div>
         </div>
       </div>
+      <input type="file" id="cpa-ext-file-replace" accept=".yaml,.yml,.txt" style="display:none">
     `;
 
     async function load() {
@@ -1389,46 +1415,117 @@
         const pinfo = (d.providers_info || {})['provider_' + s.id] || {};
         const cnt = pinfo.count != null ? pinfo.count + ' 个节点' : '-';
         const upd = pinfo.updatedAt ? new Date(pinfo.updatedAt).toLocaleString() : '-';
+        const isFile = s.source_type === 'file';
         const tr = document.createElement('tr');
         tr.innerHTML = `
-          <td><strong>${esc(s.name)}</strong><div class="cpa-ext-muted">${esc(s.id)}</div></td>
+          <td>
+            <strong>${esc(s.name)}</strong>
+            ${isFile ? '<span class="cpa-ext-badge cpa-ext-badge-ok" style="margin-left:6px">本地 YAML</span>' : '<span class="cpa-ext-badge" style="margin-left:6px">远程订阅</span>'}
+            <div class="cpa-ext-muted">${esc(s.id)}</div>
+          </td>
           <td><span class="cpa-ext-muted">${esc(s.url_masked)}</span></td>
           <td>${esc(cnt)}<div class="cpa-ext-muted">${esc(upd)}</div></td>
           <td>${s.include_in_jp_auto ? '<span class="cpa-ext-badge cpa-ext-badge-ok">日本优选(排除CDN)</span>' : '<span class="cpa-ext-badge">仅全部节点组</span>'}</td>
           <td>${s.enabled ? '<span class="cpa-ext-badge cpa-ext-badge-ok">已启用</span>' : '<span class="cpa-ext-badge">已停用</span>'}</td>
           <td>
             <div class="cpa-ext-row">
+              ${isFile ? '<button class="cpa-ext-btn cpa-ext-btn-sm" data-act="replace">更新文件</button>' : ''}
               <button class="cpa-ext-btn cpa-ext-btn-sm" data-act="refresh">刷新</button>
               <button class="cpa-ext-btn cpa-ext-btn-sm" data-act="toggle">${s.enabled ? '停用' : '启用'}</button>
               <button class="cpa-ext-btn cpa-ext-btn-sm cpa-ext-btn-danger" data-act="delete">删除</button>
             </div>
           </td>
         `;
+        if (isFile) {
+          tr.querySelector('[data-act="replace"]').onclick = () => {
+            const rep = document.getElementById('cpa-ext-file-replace');
+            rep.value = '';
+            rep.onchange = async () => {
+              const f = rep.files && rep.files[0];
+              if (!f) return;
+              try {
+                const text = await f.text();
+                await api('/api/subscriptions/' + encodeURIComponent(s.id), {
+                  method: 'PATCH',
+                  body: { filename: f.name, yaml_content: text },
+                });
+                showToast('已更新本地 YAML 并热重载：' + s.name, true);
+                await load();
+              } catch (e) { showToast(e.message, false); }
+            };
+            rep.click();
+          };
+        }
         tr.querySelector('[data-act="refresh"]').onclick = async () => {
           try {
             await api('/api/providers/' + encodeURIComponent(s.id) + '/refresh', { method: 'POST' });
-            showToast('已刷新订阅：' + s.name, true);
+            showToast('已刷新：' + s.name, true);
             await load();
           } catch (e) { showToast(e.message, false); }
         };
         tr.querySelector('[data-act="toggle"]').onclick = async () => {
           try {
             await api('/api/subscriptions/' + encodeURIComponent(s.id), { method: 'PATCH', body: { enabled: !s.enabled } });
-            showToast((s.enabled ? '已停用' : '已启用') + '订阅并热重载：' + s.name, true);
+            showToast((s.enabled ? '已停用' : '已启用') + '并热重载：' + s.name, true);
             await load();
           } catch (e) { showToast(e.message, false); }
         };
         tr.querySelector('[data-act="delete"]').onclick = async () => {
-          if (!confirm('确认删除订阅「' + s.name + '」并热重载代理配置？')) return;
+          if (!confirm('确认删除「' + s.name + '」并热重载代理配置？')) return;
           try {
             await api('/api/subscriptions/' + encodeURIComponent(s.id), { method: 'DELETE' });
-            showToast('已删除订阅并热重载：' + s.name, true);
+            showToast('已删除并热重载：' + s.name, true);
             await load();
           } catch (e) { showToast(e.message, false); }
         };
         tb.appendChild(tr);
       });
     }
+
+    let pickedFilename = '';
+    document.querySelectorAll('#cpa-ext-import-tabs [data-imode]').forEach((b) => {
+      b.onclick = () => {
+        const mode = b.getAttribute('data-imode');
+        document.querySelectorAll('#cpa-ext-import-tabs .cpa-ext-chip').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        document.getElementById('cpa-ext-import-file-box').style.display = mode === 'file' ? 'block' : 'none';
+        document.getElementById('cpa-ext-import-url-box').style.display = mode === 'url' ? 'block' : 'none';
+      };
+    });
+
+    const fileInput = document.getElementById('cpa-ext-file-input');
+    document.getElementById('cpa-ext-file-pick').onclick = () => { fileInput.value = ''; fileInput.click(); };
+    fileInput.onchange = async () => {
+      const f = fileInput.files && fileInput.files[0];
+      if (!f) return;
+      pickedFilename = f.name;
+      const text = await f.text();
+      document.getElementById('cpa-ext-file-content').value = text;
+      const nameEl = document.getElementById('cpa-ext-file-name');
+      if (!nameEl.value.trim()) nameEl.value = f.name.replace(/\.(ya?ml|txt)$/i, '');
+      const nodeCount = (text.match(/^\s*-\s+name\s*:/gm) || []).length;
+      document.getElementById('cpa-ext-file-picked').textContent = `已加载 ${f.name}（${(text.length / 1024).toFixed(1)} KB${nodeCount ? ' · 检测到约 ' + nodeCount + ' 个节点' : ''}）`;
+    };
+
+    document.getElementById('cpa-ext-file-add-btn').onclick = async () => {
+      const yaml_content = document.getElementById('cpa-ext-file-content').value || '';
+      const name = (document.getElementById('cpa-ext-file-name').value || '').trim() || (pickedFilename ? pickedFilename.replace(/\.(ya?ml|txt)$/i, '') : '');
+      const include_in_jp_auto = document.getElementById('cpa-ext-file-jp').checked;
+      if (!yaml_content.trim()) return showToast('请先选择本地 .yaml 文件或粘贴 YAML 内容', false);
+      if (!name) return showToast('请填写配置名称', false);
+      try {
+        const res = await api('/api/subscriptions', {
+          method: 'POST',
+          body: { source_type: 'file', name, filename: pickedFilename || (name + '.yaml'), yaml_content, include_in_jp_auto },
+        });
+        document.getElementById('cpa-ext-file-name').value = '';
+        document.getElementById('cpa-ext-file-content').value = '';
+        pickedFilename = '';
+        document.getElementById('cpa-ext-file-picked').textContent = '支持 Clash / Mihomo 完整配置或仅含 proxies 段落的 YAML';
+        showToast(`本地 YAML 导入成功（识别 ${res.node_count || 0} 个节点）并已生成专属代理端口`, true);
+        await load();
+      } catch (e) { showToast(e.message, false); }
+    };
 
     document.getElementById('cpa-ext-refresh-state').onclick = () => load().catch((e) => showToast(e.message, false));
     document.getElementById('cpa-ext-refresh-all').onclick = async () => {
