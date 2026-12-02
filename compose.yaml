@@ -73,6 +73,8 @@ services:
       JP_PROXY_DIR: /data/jp-proxy
       CREDS_FILE: /data/access-credentials.json
       AUTHS_DIR: /data/auths
+      API_KEYS_FILE: /data/api-keys.json
+      API_KEY_STATS_FILE: /data/api-key-stats.json
       JP_PROXY_HOST: jp-proxy
     volumes:
       - ./data:/data
@@ -101,6 +103,11 @@ services:
       SUB_UPSTREAM_HOST: sub-manager
       SUB_UPSTREAM_PORT: "8319"
       AUTO_INJECT_SIDEBAR: "true"
+      API_KEYS_FILE: /data/api-keys.json
+      API_KEY_STATS_FILE: /data/api-key-stats.json
+    volumes:
+      - ./data:/data
+    user: "${PUID:-1000}:${PGID:-1000}"
     ports:
       - "${GATEWAY_BIND:-0.0.0.0}:${GATEWAY_PORT:-8317}:8317"
     logging:

@@ -2099,6 +2099,423 @@
     catch (e) { if (e.status === 401) return renderAuthFallback(root); showToast(e.message, false); }
   }
 
+  /* ========================== 4. API Key 管理（参考 codex2api /admin/api-keys） ========================== */
+  async function renderApiKeysTab(root) {
+    root.innerHTML = `
+      <div class="cpa-ext-header">
+        <div>
+          <h1 class="cpa-ext-title">API Key 管理</h1>
+          <p class="cpa-ext-subtitle">分发与管理客户端访问密钥，支持名称备注、有效期、RPM/RPD 限流、总请求配额、模型白名单/黑名单及实时调用统计</p>
+        </div>
+        <div class="cpa-ext-actions">
+          <button class="cpa-ext-btn cpa-ext-btn-primary" id="ak-open-create">+ 创建 API Key</button>
+          <button class="cpa-ext-btn" id="ak-reload">刷新</button>
+        </div>
+      </div>
+      <div id="cpa-ext-toast" class="cpa-ext-toast"></div>
+      <div id="ak-reveal-banner" class="cpa-ext-subbox" style="display:none;margin-bottom:14px;border-color:var(--primary-color,#3b82f6)"></div>
+
+      <div class="cpa-ext-stats" id="ak-stats"></div>
+
+      <div id="ak-form-card" class="cpa-ext-card" style="display:none">
+        <div class="cpa-ext-card-title">
+          <span id="ak-form-title">创建 API Key</span>
+          <button class="cpa-ext-btn cpa-ext-btn-sm" id="ak-form-close">收起</button>
+        </div>
+        <input type="hidden" id="ak-f-id">
+        <div class="cpa-ext-row" style="margin-bottom:10px;gap:10px">
+          <div style="flex:1;min-width:200px">
+            <div class="cpa-ext-muted" style="margin-bottom:4px">名称 *</div>
+            <input type="text" id="ak-f-name" class="cpa-ext-input" style="width:100%" placeholder="如：同事A-仅Gemini / CC Switch专用">
+          </div>
+          <div style="flex:1;min-width:200px">
+            <div class="cpa-ext-muted" style="margin-bottom:4px">备注说明（可选）</div>
+            <input type="text" id="ak-f-note" class="cpa-ext-input" style="width:100%" placeholder="用途、使用人或限额备注">
+          </div>
+        </div>
+
+        <div id="ak-f-key-wrap" style="margin-bottom:10px">
+          <div class="cpa-ext-muted" style="margin-bottom:4px">自定义 Key（留空自动生成随机 <code>sk-cpa-...</code>）</div>
+          <input type="text" id="ak-f-key" class="cpa-ext-input cpa-ext-mono" style="width:100%" placeholder="留空自动生成">
+        </div>
+
+        <div class="cpa-ext-row" style="margin-bottom:10px;gap:10px;align-items:flex-end">
+          <div style="flex:1;min-width:240px">
+            <div class="cpa-ext-muted" style="margin-bottom:4px">有效期</div>
+            <div class="cpa-ext-tabs" id="ak-exp-presets" style="margin-bottom:6px">
+              <button type="button" class="cpa-ext-chip active" data-exp-days="0">永不过期</button>
+              <button type="button" class="cpa-ext-chip" data-exp-days="7">7 天</button>
+              <button type="button" class="cpa-ext-chip" data-exp-days="30">30 天</button>
+              <button type="button" class="cpa-ext-chip" data-exp-days="90">90 天</button>
+              <button type="button" class="cpa-ext-chip" data-exp-days="custom">自定义</button>
+            </div>
+            <input type="datetime-local" id="ak-f-exp" class="cpa-ext-input" style="width:100%;display:none">
+          </div>
+          <div style="width:130px">
+            <div class="cpa-ext-muted" style="margin-bottom:4px">RPM（每分钟）</div>
+            <input type="number" min="0" id="ak-f-rpm" class="cpa-ext-input" style="width:100%" placeholder="0=不限">
+          </div>
+          <div style="width:130px">
+            <div class="cpa-ext-muted" style="margin-bottom:4px">RPD（每日）</div>
+            <input type="number" min="0" id="ak-f-rpd" class="cpa-ext-input" style="width:100%" placeholder="0=不限">
+          </div>
+          <div style="width:140px">
+            <div class="cpa-ext-muted" style="margin-bottom:4px">总请求配额</div>
+            <input type="number" min="0" id="ak-f-quota" class="cpa-ext-input" style="width:100%" placeholder="0=不限">
+          </div>
+        </div>
+
+        <div style="margin-bottom:10px">
+          <div class="cpa-ext-row" style="justify-content:space-between;margin-bottom:4px">
+            <span class="cpa-ext-muted">允许访问的模型（逗号分隔，支持通配符 <code>*</code>，留空表示全部允许）</span>
+            <div class="cpa-ext-row" style="gap:6px" id="ak-model-presets">
+              <button type="button" class="cpa-ext-btn cpa-ext-btn-sm" data-mpreset="">全部模型</button>
+              <button type="button" class="cpa-ext-btn cpa-ext-btn-sm" data-mpreset="gemini-*">仅 Gemini</button>
+              <button type="button" class="cpa-ext-btn cpa-ext-btn-sm" data-mpreset="claude-*">仅 Claude</button>
+              <button type="button" class="cpa-ext-btn cpa-ext-btn-sm" data-mpreset="gpt-*, codex-*">仅 GPT/Codex</button>
+            </div>
+          </div>
+          <input type="text" id="ak-f-allow" class="cpa-ext-input cpa-ext-mono" style="width:100%" placeholder="例：gemini-*, claude-sonnet-*（留空不限制）">
+        </div>
+
+        <div style="margin-bottom:12px">
+          <div class="cpa-ext-muted" style="margin-bottom:4px">禁止访问的模型黑名单（可选，优先于白名单）</div>
+          <input type="text" id="ak-f-deny" class="cpa-ext-input cpa-ext-mono" style="width:100%" placeholder="例：*image*, claude-opus-*">
+        </div>
+
+        <div class="cpa-ext-row" style="justify-content:flex-end;gap:8px">
+          <button class="cpa-ext-btn" id="ak-f-cancel">取消</button>
+          <button class="cpa-ext-btn cpa-ext-btn-primary" id="ak-f-save">保存生效</button>
+        </div>
+      </div>
+
+      <div class="cpa-ext-card">
+        <div class="cpa-ext-card-title" style="flex-wrap:wrap;gap:10px">
+          <div class="cpa-ext-tabs" id="ak-status-tabs">
+            <button class="cpa-ext-chip active" data-st="all">全部</button>
+            <button class="cpa-ext-chip" data-st="active">启用中</button>
+            <button class="cpa-ext-chip" data-st="disabled">已停用</button>
+            <button class="cpa-ext-chip" data-st="expired">已过期</button>
+            <button class="cpa-ext-chip" data-st="quota_exhausted">限额已满</button>
+          </div>
+          <input type="text" id="ak-search" class="cpa-ext-input" placeholder="搜索名称 / 备注 / Key 前缀..." style="max-width:260px">
+        </div>
+        <div class="cpa-ext-table-wrap">
+          <table class="cpa-ext-table">
+            <thead>
+              <tr>
+                <th>名称 / 状态</th>
+                <th>API Key</th>
+                <th>权限与限流</th>
+                <th>调用统计</th>
+                <th>有效期</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="ak-rows"><tr><td colspan="6" class="cpa-ext-muted">加载中...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    let allKeys = [];
+    let summary = {};
+    let statusFilter = 'all';
+    let revealedIds = new Set();
+    let expMode = '0';
+
+    function fmtTs(ts) {
+      if (!ts) return '—';
+      const d = new Date(ts * 1000);
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    function fmtDatetimeLocal(ts) {
+      if (!ts) return '';
+      const d = new Date(ts * 1000);
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    function statusBadge(st) {
+      const map = {
+        active: ['cpa-ext-badge-ok', '启用'],
+        expiring_soon: ['cpa-ext-badge-warn', '即将过期'],
+        disabled: ['cpa-ext-badge-muted', '已停用'],
+        expired: ['cpa-ext-badge-err', '已过期'],
+        quota_exhausted: ['cpa-ext-badge-err', '限额已满'],
+      };
+      const [cls, text] = map[st] || ['cpa-ext-badge-muted', st || '未知'];
+      return `<span class="cpa-ext-badge ${cls}">${text}</span>`;
+    }
+
+    function setExpPreset(mode) {
+      expMode = mode;
+      document.querySelectorAll('#ak-exp-presets .cpa-ext-chip').forEach((c) => {
+        c.classList.toggle('active', c.getAttribute('data-exp-days') === mode);
+      });
+      const inp = document.getElementById('ak-f-exp');
+      inp.style.display = mode === 'custom' ? 'block' : 'none';
+    }
+
+    function openForm(item) {
+      const card = document.getElementById('ak-form-card');
+      card.style.display = 'block';
+      document.getElementById('ak-form-title').textContent = item ? `编辑 API Key：${item.name}` : '创建新的 API Key';
+      document.getElementById('ak-f-id').value = item ? item.id : '';
+      document.getElementById('ak-f-name').value = item ? (item.name || '') : '';
+      document.getElementById('ak-f-note').value = item ? (item.note || '') : '';
+      document.getElementById('ak-f-key').value = '';
+      document.getElementById('ak-f-key-wrap').style.display = item ? 'none' : 'block';
+      document.getElementById('ak-f-rpm').value = item && item.rpm_limit ? String(item.rpm_limit) : '';
+      document.getElementById('ak-f-rpd').value = item && item.rpd_limit ? String(item.rpd_limit) : '';
+      document.getElementById('ak-f-quota').value = item && item.quota_requests ? String(item.quota_requests) : '';
+      document.getElementById('ak-f-allow').value = item && item.allowed_models ? item.allowed_models.join(', ') : '';
+      document.getElementById('ak-f-deny').value = item && item.denied_models ? item.denied_models.join(', ') : '';
+      if (item && item.expires_at) {
+        setExpPreset('custom');
+        document.getElementById('ak-f-exp').value = fmtDatetimeLocal(item.expires_at);
+      } else {
+        setExpPreset('0');
+        document.getElementById('ak-f-exp').value = '';
+      }
+      card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function renderStats() {
+      const box = document.getElementById('ak-stats');
+      const issues = (summary.disabled || 0) + (summary.expired || 0) + (summary.quota_exhausted || 0);
+      box.innerHTML = `
+        <div class="cpa-ext-stat"><div class="cpa-ext-stat-label">API Key 总数</div><div class="cpa-ext-stat-val">${summary.total || 0}</div></div>
+        <div class="cpa-ext-stat"><div class="cpa-ext-stat-label">启用中</div><div class="cpa-ext-stat-val" style="color:var(--success-text,#10b981)">${summary.active || 0}</div></div>
+        <div class="cpa-ext-stat"><div class="cpa-ext-stat-label">停用 / 过期 / 限满</div><div class="cpa-ext-stat-val">${issues}</div></div>
+        <div class="cpa-ext-stat"><div class="cpa-ext-stat-label">今日 / 累计请求</div><div class="cpa-ext-stat-val">${summary.today_requests || 0} <span class="cpa-ext-muted" style="font-size:13px">/ ${summary.total_requests || 0}</span></div></div>
+      `;
+    }
+
+    function renderTable() {
+      const q = (document.getElementById('ak-search').value || '').trim().toLowerCase();
+      const rows = allKeys.filter((k) => {
+        if (statusFilter === 'active' && k.status !== 'active' && k.status !== 'expiring_soon') return false;
+        if (statusFilter !== 'all' && statusFilter !== 'active' && k.status !== statusFilter) return false;
+        if (q) {
+          const hay = `${k.name || ''} ${k.note || ''} ${k.key || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const tbody = document.getElementById('ak-rows');
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="cpa-ext-muted" style="text-align:center;padding:24px">暂无匹配的 API Key</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = rows.map((k) => {
+        const revealed = revealedIds.has(k.id);
+        const keyDisplay = revealed ? k.key : maskKey(k.key);
+        const rules = [];
+        if (k.allowed_models && k.allowed_models.length) rules.push(`允许: ${k.allowed_models.join(', ')}`);
+        else rules.push('全部模型');
+        if (k.denied_models && k.denied_models.length) rules.push(`禁止: ${k.denied_models.join(', ')}`);
+        const limits = [];
+        if (k.rpm_limit > 0) limits.push(`RPM ${k.rpm_limit}`);
+        if (k.rpd_limit > 0) limits.push(`RPD ${k.rpd_limit}`);
+        if (k.quota_requests > 0) limits.push(`配额 ${k.stats.total_requests}/${k.quota_requests}`);
+        if (!limits.length) limits.push('不限流');
+
+        let expHtml = '<span class="cpa-ext-muted">永不过期</span>';
+        if (k.expires_at) {
+          const leftDays = Math.ceil((k.expires_at - Date.now() / 1000) / 86400);
+          expHtml = `<div>${esc(fmtTs(k.expires_at))}</div><div class="cpa-ext-muted" style="font-size:11px">${leftDays > 0 ? `剩余约 ${leftDays} 天` : '已过期'}</div>`;
+        }
+
+        const st = k.stats || {};
+        const lastInfo = st.last_used_at ? `${fmtTs(st.last_used_at)}${st.last_model ? ' · ' + st.last_model : ''}` : '从未调用';
+
+        return `
+          <tr>
+            <td>
+              <div style="font-weight:600">${esc(k.name)} ${statusBadge(k.status)}</div>
+              ${k.note ? `<div class="cpa-ext-muted" style="font-size:12px;margin-top:2px">${esc(k.note)}</div>` : ''}
+            </td>
+            <td>
+              <div class="cpa-ext-mono" style="font-size:12px;word-break:break-all">${esc(keyDisplay)}</div>
+              <div class="cpa-ext-row" style="gap:6px;margin-top:4px">
+                <button class="cpa-ext-btn cpa-ext-btn-sm" data-ak-eye="${esc(k.id)}">${revealed ? '隐藏' : '明文'}</button>
+                <button class="cpa-ext-btn cpa-ext-btn-sm" data-ak-copy="${esc(k.id)}">复制</button>
+              </div>
+            </td>
+            <td>
+              <div style="font-size:12px">${esc(rules.join(' · '))}</div>
+              <div class="cpa-ext-muted" style="font-size:12px;margin-top:2px">${esc(limits.join(' · '))}</div>
+            </td>
+            <td>
+              <div style="font-size:12px">今日 <strong>${st.today_requests || 0}</strong> · 累计 <strong>${st.total_requests || 0}</strong>${st.error_requests ? ` <span style="color:#ef4444">(错 ${st.error_requests})</span>` : ''}</div>
+              <div class="cpa-ext-muted" style="font-size:11px;margin-top:2px">${esc(lastInfo)}</div>
+            </td>
+            <td style="font-size:12px">${expHtml}</td>
+            <td>
+              <div class="cpa-ext-row" style="gap:6px;flex-wrap:wrap">
+                <button class="cpa-ext-btn cpa-ext-btn-sm" data-ak-edit="${esc(k.id)}">编辑</button>
+                <button class="cpa-ext-btn cpa-ext-btn-sm" data-ak-toggle="${esc(k.id)}">${k.enabled ? '停用' : '启用'}</button>
+                <button class="cpa-ext-btn cpa-ext-btn-sm" data-ak-reset="${esc(k.id)}">清零</button>
+                <button class="cpa-ext-btn cpa-ext-btn-danger cpa-ext-btn-sm" data-ak-del="${esc(k.id)}">删除</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      tbody.querySelectorAll('[data-ak-eye]').forEach((b) => {
+        b.onclick = () => {
+          const id = b.getAttribute('data-ak-eye');
+          if (revealedIds.has(id)) revealedIds.delete(id); else revealedIds.add(id);
+          renderTable();
+        };
+      });
+      tbody.querySelectorAll('[data-ak-copy]').forEach((b) => {
+        b.onclick = () => {
+          const item = allKeys.find((x) => x.id === b.getAttribute('data-ak-copy'));
+          if (item) copyText(item.key, `API Key (${item.name})`);
+        };
+      });
+      tbody.querySelectorAll('[data-ak-edit]').forEach((b) => {
+        b.onclick = () => {
+          const item = allKeys.find((x) => x.id === b.getAttribute('data-ak-edit'));
+          if (item) openForm(item);
+        };
+      });
+      tbody.querySelectorAll('[data-ak-toggle]').forEach((b) => {
+        b.onclick = async () => {
+          const item = allKeys.find((x) => x.id === b.getAttribute('data-ak-toggle'));
+          if (!item) return;
+          try {
+            await api('/api/api-keys/' + encodeURIComponent(item.id), { method: 'PATCH', body: { enabled: !item.enabled } });
+            showToast(`已${item.enabled ? '停用' : '启用'} ${item.name}`, true);
+            await loadApiKeys();
+          } catch (e) { showToast(e.message, false); }
+        };
+      });
+      tbody.querySelectorAll('[data-ak-reset]').forEach((b) => {
+        b.onclick = async () => {
+          const item = allKeys.find((x) => x.id === b.getAttribute('data-ak-reset'));
+          if (!item || !confirm(`确定重置「${item.name}」的调用计数吗？`)) return;
+          try {
+            await api('/api/api-keys/' + encodeURIComponent(item.id) + '/reset-usage', { method: 'POST', body: {} });
+            showToast(`已重置 ${item.name} 的用量统计`, true);
+            await loadApiKeys();
+          } catch (e) { showToast(e.message, false); }
+        };
+      });
+      tbody.querySelectorAll('[data-ak-del]').forEach((b) => {
+        b.onclick = async () => {
+          const item = allKeys.find((x) => x.id === b.getAttribute('data-ak-del'));
+          if (!item || !confirm(`确定永久删除 API Key「${item.name}」？使用该 Key 的客户端将立即失效。`)) return;
+          try {
+            await api('/api/api-keys/' + encodeURIComponent(item.id), { method: 'DELETE' });
+            showToast(`已删除 ${item.name}`, true);
+            await loadApiKeys();
+          } catch (e) { showToast(e.message, false); }
+        };
+      });
+    }
+
+    async function loadApiKeys() {
+      const res = await api('/api/api-keys');
+      allKeys = res.keys || [];
+      summary = res.summary || {};
+      renderStats();
+      renderTable();
+    }
+
+    document.getElementById('ak-open-create').onclick = () => openForm(null);
+    document.getElementById('ak-form-close').onclick = () => { document.getElementById('ak-form-card').style.display = 'none'; };
+    document.getElementById('ak-f-cancel').onclick = () => { document.getElementById('ak-form-card').style.display = 'none'; };
+    document.getElementById('ak-reload').onclick = () => loadApiKeys().then(() => showToast('已刷新 API Key 列表', true)).catch((e) => showToast(e.message, false));
+    document.getElementById('ak-search').oninput = renderTable;
+
+    document.querySelectorAll('#ak-status-tabs .cpa-ext-chip').forEach((c) => {
+      c.onclick = () => {
+        statusFilter = c.getAttribute('data-st');
+        document.querySelectorAll('#ak-status-tabs .cpa-ext-chip').forEach((x) => x.classList.remove('active'));
+        c.classList.add('active');
+        renderTable();
+      };
+    });
+    document.querySelectorAll('#ak-exp-presets .cpa-ext-chip').forEach((c) => {
+      c.onclick = () => setExpPreset(c.getAttribute('data-exp-days'));
+    });
+    document.querySelectorAll('#ak-model-presets [data-mpreset]').forEach((b) => {
+      b.onclick = () => { document.getElementById('ak-f-allow').value = b.getAttribute('data-mpreset'); };
+    });
+
+    document.getElementById('ak-f-save').onclick = async () => {
+      const editId = document.getElementById('ak-f-id').value.trim();
+      const name = document.getElementById('ak-f-name').value.trim();
+      if (!name) return showToast('请填写名称', false);
+
+      let expiresAt = null;
+      if (expMode === 'custom') {
+        const dtStr = document.getElementById('ak-f-exp').value;
+        if (!dtStr) return showToast('请选择自定义过期时间', false);
+        const ms = new Date(dtStr).getTime();
+        if (!Number.isFinite(ms)) return showToast('过期时间格式无效', false);
+        expiresAt = Math.floor(ms / 1000);
+      } else if (expMode !== '0') {
+        expiresAt = Math.floor(Date.now() / 1000) + parseInt(expMode, 10) * 86400;
+      }
+
+      const payload = {
+        name,
+        note: document.getElementById('ak-f-note').value.trim(),
+        expires_at: expiresAt,
+        rpm_limit: parseInt(document.getElementById('ak-f-rpm').value || '0', 10) || 0,
+        rpd_limit: parseInt(document.getElementById('ak-f-rpd').value || '0', 10) || 0,
+        quota_requests: parseInt(document.getElementById('ak-f-quota').value || '0', 10) || 0,
+        allowed_models: document.getElementById('ak-f-allow').value.trim(),
+        denied_models: document.getElementById('ak-f-deny').value.trim(),
+      };
+      if (!editId) {
+        const customKey = document.getElementById('ak-f-key').value.trim();
+        if (customKey) payload.key = customKey;
+      }
+
+      try {
+        if (editId) {
+          await api('/api/api-keys/' + encodeURIComponent(editId), { method: 'PATCH', body: payload });
+          showToast(`已更新 API Key「${name}」`, true);
+        } else {
+          const res = await api('/api/api-keys', { method: 'POST', body: payload });
+          const created = res.item || {};
+          showToast(`已创建 API Key「${name}」`, true);
+          const banner = document.getElementById('ak-reveal-banner');
+          banner.style.display = 'block';
+          banner.innerHTML = `
+            <div class="cpa-ext-row" style="justify-content:space-between;gap:10px">
+              <div>
+                <div style="font-weight:600;margin-bottom:4px">新 API Key「${esc(created.name || name)}」已创建并生效</div>
+                <div class="cpa-ext-mono" style="word-break:break-all">${esc(created.key || '')}</div>
+              </div>
+              <div class="cpa-ext-row" style="gap:6px">
+                <button class="cpa-ext-btn cpa-ext-btn-primary cpa-ext-btn-sm" id="ak-rev-copy">复制 Key</button>
+                <button class="cpa-ext-btn cpa-ext-btn-sm" id="ak-rev-close">关闭</button>
+              </div>
+            </div>
+          `;
+          document.getElementById('ak-rev-copy').onclick = () => copyText(created.key || '', '新 API Key');
+          document.getElementById('ak-rev-close').onclick = () => { banner.style.display = 'none'; };
+        }
+        document.getElementById('ak-form-card').style.display = 'none';
+        await loadApiKeys();
+      } catch (e) { showToast(e.message, false); }
+    };
+
+    try { await loadApiKeys(); }
+    catch (e) { if (e.status === 401) return renderAuthFallback(root); showToast(e.message, false); }
+  }
+
   function renderPanel() {
     const main = document.querySelector('main.main-content');
     if (!main || !activeTab) return;
@@ -2110,11 +2527,13 @@
     }
     if (activeTab === 'ext-accounts') renderAccountsTab(root);
     else if (activeTab === 'ext-proxies') renderProxiesHub(root);
+    else if (activeTab === 'ext-apikeys') renderApiKeysTab(root);
     else if (activeTab === 'ext-docs') renderDocsTab(root);
   }
 
   const ICON_ACCOUNTS = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>';
   const ICON_PROXIES = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8"/><path d="M3.6 15h16.8"/><path d="M11.5 3a17 17 0 0 0 0 18"/><path d="M12.5 3a17 17 0 0 1 0 18"/></svg>';
+  const ICON_APIKEYS = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>';
   const ICON_DOCS = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>';
 
   function ensureSidebarInjected() {
@@ -2133,12 +2552,13 @@
 
     const wantsLabel = !collapsed;
     const hasLabel = !!group.querySelector('.nav-group-label');
-    const hasButtons = group.querySelectorAll('[data-cpa-ext-item]').length === 3;
+    const hasButtons = group.querySelectorAll('[data-cpa-ext-item]').length === 4;
 
     if (!hasButtons || hasLabel !== wantsLabel) {
       const items = [
         ['ext-accounts', ICON_ACCOUNTS, '账号管理', '账号状态、独立代理分配与一键测试'],
         ['ext-proxies', ICON_PROXIES, '代理管理', '托管代理池、账号绑定、订阅分组与测速'],
+        ['ext-apikeys', ICON_APIKEYS, 'API Key', '创建/分发 API Key、有效期、限流、模型权限与调用统计'],
         ['ext-docs', ICON_DOCS, '使用文档', '客户端一键接入、在线试调与模型目录'],
       ];
       group.innerHTML = `

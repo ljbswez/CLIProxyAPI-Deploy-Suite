@@ -7,10 +7,12 @@
 - Mihomo proxy groups, delay tests & live connections
 """
 
+import datetime
 import json
 import os
 import pathlib
 import re
+import secrets
 import socket
 import subprocess
 import sys
@@ -28,6 +30,8 @@ JP_DIR = pathlib.Path(os.environ.get("JP_PROXY_DIR", str(DATA_DIR / "jp-proxy"))
 SUBS_FILE = JP_DIR / "subscriptions.json"
 PROXIES_FILE = JP_DIR / "custom-proxies.json"
 PROXY_TESTS_FILE = JP_DIR / "proxy-test-cache.json"
+API_KEYS_FILE = pathlib.Path(os.environ.get("API_KEYS_FILE", str(DATA_DIR / "api-keys.json")))
+API_KEY_STATS_FILE = pathlib.Path(os.environ.get("API_KEY_STATS_FILE", str(DATA_DIR / "api-key-stats.json")))
 MIHOMO_CFG = JP_DIR / "config.yaml"
 CREDS_FILE = pathlib.Path(os.environ.get("CREDS_FILE", str(DATA_DIR / "access-credentials.json")))
 AUTHS_DIR = pathlib.Path(os.environ.get("AUTHS_DIR", str(DATA_DIR / "auths")))
@@ -112,6 +116,240 @@ def save_test_cache(cache: dict):
         PROXY_TESTS_FILE.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
     except Exception:
         pass
+
+
+def load_api_keys() -> dict:
+    if API_KEYS_FILE.exists():
+        try:
+            d = json.loads(API_KEYS_FILE.read_text(encoding="utf-8"))
+            if isinstance(d, dict) and isinstance(d.get("keys"), list):
+                return d
+        except Exception:
+            pass
+    return {"keys": []}
+
+
+def save_api_keys(data: dict):
+    API_KEYS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = API_KEYS_FILE.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    tmp.replace(API_KEYS_FILE)
+
+
+def load_api_key_stats() -> dict:
+    if API_KEY_STATS_FILE.exists():
+        try:
+            d = json.loads(API_KEY_STATS_FILE.read_text(encoding="utf-8"))
+            if isinstance(d, dict):
+                return d
+        except Exception:
+            pass
+    return {}
+
+
+def save_api_key_stats(stats: dict):
+    try:
+        API_KEY_STATS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = API_KEY_STATS_FILE.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.chmod(tmp, 0o600)
+        tmp.replace(API_KEY_STATS_FILE)
+    except Exception:
+        pass
+
+
+def normalize_model_list(val) -> list:
+    if isinstance(val, str):
+        items = re.split(r"[\s,;\n]+", val)
+    elif isinstance(val, list):
+        items = [str(x) for x in val]
+    else:
+        return []
+    out, seen = [], set()
+    for x in items:
+        s = x.strip()
+        if s and s not in seen:
+            seen.add(s)
+            out.append(s)
+    return out
+
+
+def parse_non_neg_int(val, default: int = 0) -> int:
+    if val is None or val == "":
+        return default
+    try:
+        n = int(val)
+        return max(0, n)
+    except Exception:
+        return default
+
+
+def parse_expires_at(val):
+    if val is None or val == "" or val == 0:
+        return None
+    if isinstance(val, (int, float)):
+        return int(val) if int(val) > 0 else None
+    s = str(val).strip()
+    if not s:
+        return None
+    if s.isdigit():
+        return int(s) if int(s) > 0 else None
+    try:
+        dt = datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        return int(dt.timestamp())
+    except Exception:
+        raise ValueError(f"无效的过期时间格式: {s}")
+
+
+def generate_api_key_value() -> str:
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+    return "sk-cpa-" + "".join(secrets.choice(alphabet) for _ in range(32))
+
+
+def sync_api_keys_to_cpa(keys_list: list):
+    """Push enabled & non-expired keys to CLIProxyAPI /v0/management/api-keys."""
+    mgmt_key, _ = load_secrets()
+    now = int(time.time())
+    active_values = []
+    for k in keys_list:
+        if not k.get("enabled", True):
+            continue
+        exp = k.get("expires_at")
+        if exp and now > int(exp):
+            continue
+        kv = str(k.get("key") or "").strip()
+        if kv and kv not in active_values:
+            active_values.append(kv)
+    st, resp = cpa_request(
+        "PUT",
+        "/v0/management/api-keys",
+        body=active_values,
+        headers={"Authorization": f"Bearer {mgmt_key}"},
+        timeout=15,
+    )
+    if st != 200:
+        raise RuntimeError(f"同步 API Key 到 CLIProxyAPI 失败: HTTP {st} {resp}")
+    return active_values
+
+
+def build_api_keys_payload() -> dict:
+    mgmt_key, _ = load_secrets()
+    data = load_api_keys()
+    keys_list = data.get("keys", [])
+    known_values = {str(k.get("key") or "").strip() for k in keys_list}
+
+    # Auto-import any keys present in CLIProxyAPI config that aren't tracked yet
+    changed = False
+    try:
+        st, resp = cpa_request("GET", "/v0/management/api-keys", headers={"Authorization": f"Bearer {mgmt_key}"}, timeout=10)
+        if st == 200 and isinstance(resp, dict):
+            cpa_keys = resp.get("api-keys") or resp.get("api_keys") or []
+            now_ts = int(time.time())
+            for raw_k in cpa_keys:
+                kv = str(raw_k or "").strip()
+                if kv and kv not in known_values:
+                    keys_list.append({
+                        "id": "k_" + secrets.token_hex(4),
+                        "key": kv,
+                        "name": "默认主 Key" if len(keys_list) == 0 else f"已有 Key #{len(keys_list) + 1}",
+                        "note": "从 CLIProxyAPI 配置自动同步",
+                        "enabled": True,
+                        "created_at": now_ts,
+                        "expires_at": None,
+                        "rpm_limit": 0,
+                        "rpd_limit": 0,
+                        "quota_requests": 0,
+                        "allowed_models": [],
+                        "denied_models": [],
+                        "reset_at": 0,
+                    })
+                    known_values.add(kv)
+                    changed = True
+    except Exception:
+        pass
+    if changed:
+        data["keys"] = keys_list
+        save_api_keys(data)
+
+    stats_map = load_api_key_stats()
+    today_str = datetime.datetime.now().strftime("%Y-%m-%d")
+    now = int(time.time())
+    enriched = []
+    summary = {
+        "total": len(keys_list),
+        "active": 0,
+        "disabled": 0,
+        "expired": 0,
+        "expiring_soon": 0,
+        "quota_exhausted": 0,
+        "today_requests": 0,
+        "total_requests": 0,
+    }
+    for item in keys_list:
+        kv = str(item.get("key") or "")
+        st_raw = stats_map.get(kv) or {}
+        if int(st_raw.get("reset_at") or 0) < int(item.get("reset_at") or 0):
+            st_raw = {}
+        today_req = int(st_raw.get("today_requests") or 0) if st_raw.get("today_date") == today_str else 0
+        total_req = int(st_raw.get("total_requests") or 0)
+        ok_req = int(st_raw.get("success_requests") or 0)
+        err_req = int(st_raw.get("error_requests") or 0)
+        last_used = int(st_raw.get("last_used_at") or 0)
+        last_model = str(st_raw.get("last_model") or "")
+
+        exp = item.get("expires_at")
+        quota = int(item.get("quota_requests") or 0)
+        rpd = int(item.get("rpd_limit") or 0)
+        enabled = bool(item.get("enabled", True))
+
+        if not enabled:
+            status = "disabled"
+            summary["disabled"] += 1
+        elif exp and now > int(exp):
+            status = "expired"
+            summary["expired"] += 1
+        elif (quota > 0 and total_req >= quota) or (rpd > 0 and today_req >= rpd):
+            status = "quota_exhausted"
+            summary["quota_exhausted"] += 1
+        elif exp and (int(exp) - now) <= 7 * 86400:
+            status = "expiring_soon"
+            summary["active"] += 1
+            summary["expiring_soon"] += 1
+        else:
+            status = "active"
+            summary["active"] += 1
+
+        summary["today_requests"] += today_req
+        summary["total_requests"] += total_req
+
+        enriched.append({
+            "id": item.get("id"),
+            "key": kv,
+            "name": item.get("name") or "未命名 Key",
+            "note": item.get("note") or "",
+            "enabled": enabled,
+            "status": status,
+            "created_at": int(item.get("created_at") or 0),
+            "expires_at": int(exp) if exp else None,
+            "rpm_limit": int(item.get("rpm_limit") or 0),
+            "rpd_limit": rpd,
+            "quota_requests": quota,
+            "allowed_models": item.get("allowed_models") or [],
+            "denied_models": item.get("denied_models") or [],
+            "reset_at": int(item.get("reset_at") or 0),
+            "stats": {
+                "total_requests": total_req,
+                "success_requests": ok_req,
+                "error_requests": err_req,
+                "today_requests": today_req,
+                "last_used_at": last_used,
+                "last_model": last_model,
+            },
+        })
+    return {"keys": enriched, "summary": summary}
 
 
 def compute_listener_plan(subs_data: dict):
@@ -351,7 +589,6 @@ def cpa_request(method: str, path: str, body=None, headers=None, timeout: int = 
 
 
 def get_jp_proxy_container_ip() -> str:
-    # 1. Standard Docker Compose DNS resolution (preferred, no Docker socket needed)
     if JP_PROXY_HOST:
         try:
             ip = socket.gethostbyname(JP_PROXY_HOST)
@@ -359,7 +596,6 @@ def get_jp_proxy_container_ip() -> str:
                 return ip
         except Exception:
             pass
-    # 2. Optional fallback for host/systemd mode when JP_PROXY_CONTAINER is configured
     if JP_PROXY_CONTAINER:
         try:
             out = subprocess.check_output(
@@ -620,6 +856,14 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/healthz":
             return self._send_json(200, {"status": "ok"})
 
+        if parsed.path == "/api/api-keys":
+            if not self._check_auth():
+                return
+            try:
+                return self._send_json(200, build_api_keys_payload())
+            except Exception as e:
+                return self._send_json(500, {"error": str(e)})
+
         if parsed.path == "/api/proxies":
             if not self._check_auth():
                 return
@@ -849,6 +1093,66 @@ class Handler(BaseHTTPRequestHandler):
                             break
                 return self._send_json(200, {"ok": True, "updated": updated})
 
+            if parsed.path == "/api/api-keys":
+                body = self._read_json()
+                name = str(body.get("name") or "").strip()
+                if not name:
+                    return self._send_json(400, {"error": "请填写 API Key 名称"})
+                key_val = str(body.get("key") or "").strip() or generate_api_key_value()
+                if len(key_val) < 8:
+                    return self._send_json(400, {"error": "API Key 长度不能少于 8 位"})
+                try:
+                    expires_at = parse_expires_at(body.get("expires_at"))
+                except ValueError as ve:
+                    return self._send_json(400, {"error": str(ve)})
+                data = load_api_keys()
+                if any(str(k.get("key") or "") == key_val for k in data["keys"]):
+                    return self._send_json(409, {"error": "该 API Key 已存在"})
+                rec = {
+                    "id": "k_" + secrets.token_hex(4),
+                    "key": key_val,
+                    "name": name,
+                    "note": str(body.get("note") or "").strip(),
+                    "enabled": bool(body.get("enabled", True)),
+                    "created_at": int(time.time()),
+                    "expires_at": expires_at,
+                    "rpm_limit": parse_non_neg_int(body.get("rpm_limit")),
+                    "rpd_limit": parse_non_neg_int(body.get("rpd_limit")),
+                    "quota_requests": parse_non_neg_int(body.get("quota_requests")),
+                    "allowed_models": normalize_model_list(body.get("allowed_models")),
+                    "denied_models": normalize_model_list(body.get("denied_models")),
+                    "reset_at": 0,
+                }
+                data["keys"].append(rec)
+                save_api_keys(data)
+                sync_api_keys_to_cpa(data["keys"])
+                return self._send_json(200, {"ok": True, "item": rec})
+
+            m_kr = re.match(r"^/api/api-keys/([a-zA-Z0-9_-]+)/reset-usage$", parsed.path)
+            if m_kr:
+                kid = m_kr.group(1)
+                data = load_api_keys()
+                target = next((k for k in data["keys"] if k.get("id") == kid), None)
+                if not target:
+                    return self._send_json(404, {"error": "API Key 不存在"})
+                now_ts = int(time.time())
+                target["reset_at"] = now_ts
+                save_api_keys(data)
+                stats = load_api_key_stats()
+                if target["key"] in stats:
+                    stats[target["key"]] = {
+                        "total_requests": 0,
+                        "success_requests": 0,
+                        "error_requests": 0,
+                        "today_date": datetime.datetime.now().strftime("%Y-%m-%d"),
+                        "today_requests": 0,
+                        "last_used_at": 0,
+                        "last_model": "",
+                        "reset_at": now_ts,
+                    }
+                    save_api_key_stats(stats)
+                return self._send_json(200, {"ok": True})
+
             if parsed.path == "/api/proxies/set-global":
                 body = self._read_json()
                 proxy_url = str(body.get("proxy_url") or "").strip()
@@ -1059,6 +1363,45 @@ class Handler(BaseHTTPRequestHandler):
         if not self._check_auth():
             return
         parsed = urllib.parse.urlparse(self.path)
+        m_ak = re.match(r"^/api/api-keys/([a-zA-Z0-9_-]+)$", parsed.path)
+        if m_ak:
+            kid = m_ak.group(1)
+            try:
+                body = self._read_json()
+                data = load_api_keys()
+                target = next((k for k in data["keys"] if k.get("id") == kid), None)
+                if not target:
+                    return self._send_json(404, {"error": "API Key 不存在"})
+                if "name" in body:
+                    nm = str(body["name"]).strip()
+                    if not nm:
+                        return self._send_json(400, {"error": "名称不能为空"})
+                    target["name"] = nm
+                if "note" in body:
+                    target["note"] = str(body["note"]).strip()
+                if "enabled" in body:
+                    target["enabled"] = bool(body["enabled"])
+                if "expires_at" in body:
+                    try:
+                        target["expires_at"] = parse_expires_at(body["expires_at"])
+                    except ValueError as ve:
+                        return self._send_json(400, {"error": str(ve)})
+                if "rpm_limit" in body:
+                    target["rpm_limit"] = parse_non_neg_int(body["rpm_limit"])
+                if "rpd_limit" in body:
+                    target["rpd_limit"] = parse_non_neg_int(body["rpd_limit"])
+                if "quota_requests" in body:
+                    target["quota_requests"] = parse_non_neg_int(body["quota_requests"])
+                if "allowed_models" in body:
+                    target["allowed_models"] = normalize_model_list(body["allowed_models"])
+                if "denied_models" in body:
+                    target["denied_models"] = normalize_model_list(body["denied_models"])
+                save_api_keys(data)
+                sync_api_keys_to_cpa(data["keys"])
+                return self._send_json(200, {"ok": True, "item": target})
+            except Exception as e:
+                return self._send_json(500, {"error": str(e)})
+
         m_px = re.match(r"^/api/proxies/([a-zA-Z0-9_-]+)$", parsed.path)
         if m_px:
             pid = m_px.group(1)
@@ -1111,6 +1454,27 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/connections":
             try:
                 mihomo_request("DELETE", "/connections")
+                return self._send_json(200, {"ok": True})
+            except Exception as e:
+                return self._send_json(500, {"error": str(e)})
+
+        m_ak = re.match(r"^/api/api-keys/([a-zA-Z0-9_-]+)$", parsed.path)
+        if m_ak:
+            kid = m_ak.group(1)
+            try:
+                data = load_api_keys()
+                before = len(data["keys"])
+                removed = [k for k in data["keys"] if k.get("id") == kid]
+                data["keys"] = [k for k in data["keys"] if k.get("id") != kid]
+                if len(data["keys"]) == before:
+                    return self._send_json(404, {"error": "API Key 不存在"})
+                save_api_keys(data)
+                sync_api_keys_to_cpa(data["keys"])
+                if removed:
+                    stats = load_api_key_stats()
+                    if removed[0].get("key") in stats:
+                        stats.pop(removed[0]["key"], None)
+                        save_api_key_stats(stats)
                 return self._send_json(200, {"ok": True})
             except Exception as e:
                 return self._send_json(500, {"error": str(e)})

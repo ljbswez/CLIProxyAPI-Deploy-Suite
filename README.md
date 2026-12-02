@@ -19,7 +19,8 @@
     - **代理池与账号绑定**：为每个启用的订阅分组自动分配独立 Mihomo 内部端口（`jp-proxy:7891`、`7892`…），支持手动添加外部 `HTTP/HTTPS/SOCKS5` 代理、一键检测真实出口 IP / 国家地区 / 延迟 / Google 连通性、勾选批量绑定账号。
     - **订阅导入与分组**：可视化导入 / 启停 / 刷新 / 删除 Clash 订阅链接，自动筛选非 CDN 优选节点并热重载 Mihomo。
     - **节点测速与实时连接**：按组延迟测速、点击切换单节点、实时查看活跃代理连接。
-  - **使用文档**：自动带入当前地址与模型列表，支持 **CC Switch 一键导入（`ccswitch://`）**、**Antigravity CLI (`agy`)**、Gemini CLI / Codex CLI / Claude Code / OpenAI 兼容客户端配置复制与在线试调。
+  - **API Key 管理**：创建/编辑/启停/删除多租户分发 API Key，支持名称备注、有效期（7天/30天/90天/自定义）、RPM/RPD 限流、总请求配额、通配符模型白名单/黑名单（同时过滤 `/v1/models` 列表），以及实时调用统计与清零，由 `gateway` 实时拦截生效。
+  - **使用文档**：自动带入当前地址与模型列表，支持 **CC Switch 全 4 客户端一键导入（Antigravity / Gemini / Claude / Codex）**、**Antigravity CLI (`agy`)**、Gemini CLI / Codex CLI / Claude Code / OpenAI 兼容客户端配置复制与在线试调。
 - **插件商店防 GitHub 匿名限流**：支持通过独立受保护文件 `data/github.env`（`600` 权限，不写入 `config.yaml` 也不在 WebUI 明文暴露）注入 `GITHUB_TOKEN`，将共享代理出口下的 GitHub API 额度从 60 次/小时提升至 5000 次/小时。
 - **零外部依赖轻量镜像**：`gateway` 基于 `node:20-alpine`（纯内置模块），`sub-manager` 基于 `python:3.12-alpine` + `curl`（零 pip 第三方依赖）。
 

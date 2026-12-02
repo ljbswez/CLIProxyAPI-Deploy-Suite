@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v1.1.0] - 2026-12-02
+
+### Added
+- **API Key Management (`API Key` sidebar page + gateway policy engine)**:
+  - Create, edit, enable/disable, delete, and reset usage for downstream API keys with names & notes, synced automatically with CLIProxyAPI `access.api-keys`.
+  - Real-time enforcement in `gateway.js` for disabled/expired status, RPM/RPD rate limits, total request quotas, and wildcard model allow/deny lists (including `/v1/models` filtering).
+  - Live per-key usage stats (`today_requests`, `total_requests`, `success_requests`, `error_requests`, `last_used_at`, `last_model`).
+- **CC Switch 4-client integration**: Added `Antigravity (agy)` alongside `Gemini CLI`, `Claude Code`, and `Codex CLI` with a 4-button batch quick-import bar.
+
 ## [v1.0.1] - 2026-12-02
 
 ### Added
