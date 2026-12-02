@@ -1826,6 +1826,20 @@
       params.set('endpoint', endpoints[app] || origin);
       params.set('apiKey', key);
       if (model) params.set('model', model);
+      if (app === 'agy') {
+        const agyCfg = {
+          env: {
+            GOOGLE_GEMINI_BASE_URL: origin,
+            GEMINI_API_KEY: key,
+          },
+          config: {
+            modelProvider: 'gemini',
+          },
+        };
+        const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(agyCfg))));
+        params.set('configFormat', 'json');
+        params.set('config', b64);
+      }
       params.set('homepage', origin);
       params.set('enabled', 'true');
       return 'ccswitch://v1/import?' + params.toString();
@@ -1898,7 +1912,7 @@
               ${quickAll.map(([appId, lbl]) => `<a class="cpa-ext-btn cpa-ext-btn-sm" href="${esc(buildCCSwitchUrl(appId, keyReal, pickModelForApp(appId)))}">${esc(lbl)}</a>`).join('')}
             </div>
           </div>
-          <p class="cpa-ext-muted" style="margin:10px 0 0">提示：Antigravity（<code>agy</code>）与 Gemini CLI 的 <code>GOOGLE_GEMINI_BASE_URL</code> 均填 <code>${esc(origin)}</code>（末尾不加 <code>/v1</code>）；Codex CLI 填 <code>${esc(origin)}/v1</code>；支持局域网或公网 HTTPS 访问时自动适配地址。</p>
+          <p class="cpa-ext-muted" style="margin:10px 0 0">提示：Antigravity（<code>agy</code>）导入链接已自动附带 <code>"modelProvider": "gemini"</code> 与当前地址 <code>${esc(origin)}</code>（末尾不加 <code>/v1</code>）；在 CC Switch 激活后请重启终端，如仍报 <code>User location is not supported</code> 说明终端未走中转站，请核对 <code>~/.gemini/antigravity-cli/settings.json</code> 含 <code>"modelProvider": "gemini"</code> 或使用「Antigravity CLI (agy)」标签页的环境变量启动命令。</p>
         `;
         box.querySelectorAll('[data-ccapp]').forEach((b) => {
           b.onclick = () => { ccSwitchApp = b.getAttribute('data-ccapp'); renderClientPanel(); };

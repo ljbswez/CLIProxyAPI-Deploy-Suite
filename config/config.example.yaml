@@ -20,6 +20,33 @@ requests:
   tls-handshake-timeout-seconds: 20
 oauth:
   auth-dir: /CLIProxyAPI/auths
+  # Map bare Antigravity CLI (`agy`) model IDs to CLIProxyAPI Antigravity effort models
+  model-alias:
+    antigravity:
+      - name: gemini-4-neon-high
+        alias: gemini-4-neon
+        fork: true
+        force-mapping: true
+      - name: gemini-4-carbon-high
+        alias: gemini-4-carbon
+        fork: true
+        force-mapping: true
+      - name: gemini-4-hydrogen-high
+        alias: gemini-4-hydrogen
+        fork: true
+        force-mapping: true
+      - name: gemini-3.8-flash-tiered
+        alias: gemini-3.8-flash
+        fork: true
+        force-mapping: true
+      - name: gemini-3-flash
+        alias: gemini-3.7-flash
+        fork: true
+        force-mapping: true
+      - name: gemini-pro-orchestrator-argon
+        alias: gemini-4-argon
+        fork: true
+        force-mapping: true
 routing:
   strategy: round-robin
   retry:
