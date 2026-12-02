@@ -1,16 +1,43 @@
 # Automatic Let's Encrypt HTTPS reverse proxy for CLIProxyAPI Deploy Suite
-# Replace `YOUR_DOMAIN_OR_IP.sslip.io` with your domain (or `<vps-ip-with-dashes>.sslip.io`).
+#
+# Option A (Recommended — Direct Public IP HTTPS, NO domain required):
+#   Uses Let's Encrypt `shortlived` ACME profile for bare IPv4/IPv6 addresses + `default_sni`
+#   so clients that omit SNI for IP literals (e.g. Windows Schannel / Antigravity CLI) succeed.
+#   Replace `YOUR_VPS_IP` with your VPS public IP (e.g. 203.0.113.10).
+#   Requires Caddy v2.11+ and TCP port 80 open for ACME HTTP-01 validation.
 {
-    admin off
-    persist_config off
+	admin off
+	persist_config off
+	default_sni YOUR_VPS_IP
 }
 
-YOUR_DOMAIN_OR_IP.sslip.io {
-    reverse_proxy 127.0.0.1:18317 {
-        flush_interval -1
-        transport http {
-            read_timeout 3600s
-            write_timeout 3600s
-        }
-    }
+https://YOUR_VPS_IP:8317, https://YOUR_VPS_IP {
+	tls {
+		issuer acme {
+			profile shortlived
+		}
+	}
+	reverse_proxy 127.0.0.1:18317 {
+		flush_interval -1
+		transport http {
+			read_timeout 3600s
+			write_timeout 3600s
+		}
+	}
 }
+
+# Option B (Custom Domain — comment out Option A above and uncomment below):
+# {
+# 	admin off
+# 	persist_config off
+# }
+#
+# api.example.com {
+# 	reverse_proxy 127.0.0.1:18317 {
+# 		flush_interval -1
+# 		transport http {
+# 			read_timeout 3600s
+# 			write_timeout 3600s
+# 		}
+# 	}
+# }

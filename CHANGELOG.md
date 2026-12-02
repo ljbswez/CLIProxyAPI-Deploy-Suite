@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- **Direct Public IP HTTPS Template (`deploy/public-tunnel/`)**: Switched the default Caddy template to Let's Encrypt `shortlived` IP certificate mode (`https://YOUR_VPS_IP:8317` & `:443` with `default_sni YOUR_VPS_IP`), enabling zero-domain trusted HTTPS for Antigravity CLI (`agy`) and Windows Schannel clients while keeping custom domain support as Option B.
+
 ## [v1.2.1] - 2026-12-03
 
 ### Added

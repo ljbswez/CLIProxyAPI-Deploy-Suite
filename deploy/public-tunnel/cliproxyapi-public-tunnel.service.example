@@ -5,7 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-Environment=TUNNEL_PUBLIC_HEALTH_URL=https://YOUR_DOMAIN_OR_IP.sslip.io/sub-manager/healthz
+Environment=TUNNEL_PUBLIC_HEALTH_URL=https://YOUR_VPS_IP:8317/sub-manager/healthz
 Environment=TUNNEL_LOCAL_HEALTH_URL=http://127.0.0.1:8317/sub-manager/healthz
 ExecStart=/usr/bin/python3 /path/to/CLIProxyAPI-Deploy-Suite/deploy/public-tunnel/tunnel.py /usr/bin/ssh -N -T -i /path/to/tunnel_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -R 127.0.0.1:18317:127.0.0.1:8317 YOUR_VPS_USER@YOUR_VPS_IP
 Restart=always
