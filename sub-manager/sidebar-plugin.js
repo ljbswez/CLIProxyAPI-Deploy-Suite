@@ -1713,8 +1713,18 @@
       const params = new URLSearchParams();
       params.set('resource', 'provider');
       params.set('app', app);
-      const labels = { gemini: 'CLIProxyAPI Gemini', codex: 'CLIProxyAPI Codex', claude: 'CLIProxyAPI Claude' };
-      const endpoints = { gemini: origin, codex: origin + '/v1', claude: origin };
+      const labels = {
+        agy: 'CLIProxyAPI Antigravity',
+        gemini: 'CLIProxyAPI Gemini',
+        claude: 'CLIProxyAPI Claude',
+        codex: 'CLIProxyAPI Codex',
+      };
+      const endpoints = {
+        agy: origin,
+        gemini: origin,
+        claude: origin,
+        codex: origin + '/v1',
+      };
       params.set('name', labels[app] || 'CLIProxyAPI');
       params.set('endpoint', endpoints[app] || origin);
       params.set('apiKey', key);
@@ -1724,23 +1734,42 @@
       return 'ccswitch://v1/import?' + params.toString();
     }
 
+    function pickModelForApp(app) {
+      if (app === 'agy' || app === 'gemini') {
+        return selectedModel.toLowerCase().includes('gemini')
+          ? selectedModel
+          : (allModels.find((m) => m.includes('gemini-4-neon-high')) || allModels.find((m) => m.toLowerCase().includes('gemini')) || selectedModel);
+      }
+      if (app === 'claude') {
+        return selectedModel.toLowerCase().includes('claude')
+          ? selectedModel
+          : (allModels.find((m) => m.includes('claude-sonnet-5-5-high')) || allModels.find((m) => m.includes('claude-sonnet')) || allModels.find((m) => m.toLowerCase().includes('claude')) || selectedModel);
+      }
+      return /(^gpt|codex)/i.test(selectedModel)
+        ? selectedModel
+        : (allModels.find((m) => m === 'gpt-6.2-sol') || allModels.find((m) => m.includes('gpt-6')) || allModels.find((m) => /(^gpt|codex)/i.test(m)) || selectedModel);
+    }
+
     function renderClientPanel() {
       const box = document.getElementById('cpa-docs-client-body');
       const keyShown = showPlainKey ? selectedKey : maskKey(selectedKey);
       const keyReal = selectedKey || 'YOUR_API_KEY';
 
       if (currentClientTab === 'cc-switch') {
-        const appModel = ccSwitchApp === 'gemini'
-          ? (selectedModel.includes('gemini') ? selectedModel : (allModels.find((m) => m.includes('gemini-4-neon-high')) || allModels.find((m) => m.includes('gemini')) || selectedModel))
-          : (ccSwitchApp === 'claude'
-            ? (selectedModel.includes('claude') ? selectedModel : (allModels.find((m) => m.includes('claude-sonnet')) || selectedModel))
-            : (selectedModel.includes('gpt') ? selectedModel : (allModels.find((m) => m.includes('gpt-6')) || selectedModel)));
+        const appModel = pickModelForApp(ccSwitchApp);
         const ep = ccSwitchApp === 'codex' ? origin + '/v1' : origin;
         const deepLink = buildCCSwitchUrl(ccSwitchApp, keyReal, appModel);
+        const quickAll = [
+          ['agy', '导入 Antigravity (agy)'],
+          ['gemini', '导入 Gemini CLI'],
+          ['claude', '导入 Claude Code'],
+          ['codex', '导入 Codex CLI'],
+        ];
 
         box.innerHTML = `
           <div class="cpa-ext-row" style="justify-content:space-between;margin-bottom:12px">
             <div class="cpa-ext-tabs">
+              <button class="cpa-ext-chip ${ccSwitchApp === 'agy' ? 'active' : ''}" data-ccapp="agy">Antigravity (agy)</button>
               <button class="cpa-ext-chip ${ccSwitchApp === 'gemini' ? 'active' : ''}" data-ccapp="gemini">Gemini CLI</button>
               <button class="cpa-ext-chip ${ccSwitchApp === 'claude' ? 'active' : ''}" data-ccapp="claude">Claude Code</button>
               <button class="cpa-ext-chip ${ccSwitchApp === 'codex' ? 'active' : ''}" data-ccapp="codex">Codex CLI</button>
@@ -1749,6 +1778,10 @@
           </div>
           <div class="cpa-ext-subbox">
             <div class="cpa-ext-kv">
+              <div class="cpa-ext-muted">CC Switch 应用类型</div>
+              <div class="cpa-ext-mono">${esc(ccSwitchApp)}</div>
+              <button class="cpa-ext-btn cpa-ext-btn-sm" id="cc-cp-link">复制导入链接</button>
+
               <div class="cpa-ext-muted">Endpoint / Base URL</div>
               <div class="cpa-ext-mono">${esc(ep)}</div>
               <button class="cpa-ext-btn cpa-ext-btn-sm" id="cc-cp-ep">复制</button>
@@ -1762,11 +1795,18 @@
               <button class="cpa-ext-btn cpa-ext-btn-sm" id="cc-cp-m">复制</button>
             </div>
           </div>
-          <p class="cpa-ext-muted" style="margin:10px 0 0">提示：Gemini CLI 的 <code>GOOGLE_GEMINI_BASE_URL</code> 填 <code>${esc(origin)}</code>（末尾不加 <code>/v1</code>）；客户端局域网直连，无需开启本机 Clash。</p>
+          <div class="cpa-ext-subbox" style="margin-top:10px">
+            <div class="cpa-ext-muted" style="margin-bottom:8px;font-weight:600">全客户端一键导入快捷入口（点击依次唤起 CC Switch，自动写入当前页面地址 ${esc(origin)}）</div>
+            <div class="cpa-ext-row" style="gap:8px;flex-wrap:wrap">
+              ${quickAll.map(([appId, lbl]) => `<a class="cpa-ext-btn cpa-ext-btn-sm" href="${esc(buildCCSwitchUrl(appId, keyReal, pickModelForApp(appId)))}">${esc(lbl)}</a>`).join('')}
+            </div>
+          </div>
+          <p class="cpa-ext-muted" style="margin:10px 0 0">提示：Antigravity（<code>agy</code>）与 Gemini CLI 的 <code>GOOGLE_GEMINI_BASE_URL</code> 均填 <code>${esc(origin)}</code>（末尾不加 <code>/v1</code>）；Codex CLI 填 <code>${esc(origin)}/v1</code>；支持局域网或公网 HTTPS 访问时自动适配地址。</p>
         `;
         box.querySelectorAll('[data-ccapp]').forEach((b) => {
           b.onclick = () => { ccSwitchApp = b.getAttribute('data-ccapp'); renderClientPanel(); };
         });
+        document.getElementById('cc-cp-link').onclick = () => copyText(deepLink, 'CC Switch 导入链接');
         document.getElementById('cc-cp-ep').onclick = () => copyText(ep, 'Base URL');
         document.getElementById('cc-cp-key').onclick = () => copyText(keyReal, 'API Key');
         document.getElementById('cc-cp-m').onclick = () => copyText(appModel, '模型名');
