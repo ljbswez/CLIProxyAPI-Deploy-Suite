@@ -19,7 +19,7 @@
     - **代理池与账号绑定**：为每个启用的订阅分组自动分配独立 Mihomo 内部端口（`jp-proxy:7891`、`7892`…），支持手动添加外部 `HTTP/HTTPS/SOCKS5` 代理、一键检测真实出口 IP / 国家地区 / 延迟 / Google 连通性、勾选批量绑定账号。
     - **订阅导入与分组**：可视化导入 / 启停 / 刷新 / 删除 Clash 订阅链接，自动筛选非 CDN 优选节点并热重载 Mihomo。
     - **节点测速与实时连接**：按组延迟测速、点击切换单节点、实时查看活跃代理连接。
-  - **使用文档**：自动带入当前地址与模型列表，支持 **CC Switch 一键导入（`ccswitch://`）**、Gemini CLI / OpenAI 兼容客户端配置复制与在线试调。
+  - **使用文档**：自动带入当前地址与模型列表，支持 **CC Switch 一键导入（`ccswitch://`）**、**Antigravity CLI (`agy`)**、Gemini CLI / Codex CLI / Claude Code / OpenAI 兼容客户端配置复制与在线试调。
 - **插件商店防 GitHub 匿名限流**：支持通过独立受保护文件 `data/github.env`（`600` 权限，不写入 `config.yaml` 也不在 WebUI 明文暴露）注入 `GITHUB_TOKEN`，将共享代理出口下的 GitHub API 额度从 60 次/小时提升至 5000 次/小时。
 - **零外部依赖轻量镜像**：`gateway` 基于 `node:20-alpine`（纯内置模块），`sub-manager` 基于 `python:3.12-alpine` + `curl`（零 pip 第三方依赖）。
 
@@ -85,6 +85,18 @@ docker compose ps
 ---
 
 ## 客户端接入示例
+
+### Antigravity CLI（`agy`）
+
+Antigravity CLI 支持通过 `"modelProvider": "gemini"` + `GOOGLE_GEMINI_BASE_URL` 直连中转站（不修改本地 `settings.json` 即可临时使用）：
+
+```bash
+export GOOGLE_GEMINI_BASE_URL="http://<你的服务器IP>:8317"
+export GEMINI_API_KEY="<你的 api_key>"
+agy --settings '{"modelProvider":"gemini"}' --model "gemini-4-neon-high"
+```
+
+如需持久化配置，在 `~/.gemini/antigravity-cli/settings.json` 中设置 `"modelProvider": "gemini"`（并可在 `customModelsConfig.customModels` 中注册中转站模型），同时在 Shell 配置文件中导出上述两个环境变量（`agy` 不读取 `.env` 文件）。移除 `modelProvider` 即可切回 Google 账号登录。
 
 ### Gemini CLI / CC Switch（Gemini 原生协议）
 

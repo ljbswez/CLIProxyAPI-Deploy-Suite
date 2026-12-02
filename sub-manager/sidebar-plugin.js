@@ -1653,6 +1653,7 @@
           <span>客户端快速接入</span>
           <div class="cpa-ext-tabs" id="cpa-docs-client-tabs">
             <button class="cpa-ext-chip active" data-ctab="cc-switch">CC Switch（一键导入）</button>
+            <button class="cpa-ext-chip" data-ctab="antigravity-cli">Antigravity CLI (agy)</button>
             <button class="cpa-ext-chip" data-ctab="gemini-cli">Gemini CLI</button>
             <button class="cpa-ext-chip" data-ctab="codex-cli">Codex CLI</button>
             <button class="cpa-ext-chip" data-ctab="claude-code">Claude Code</button>
@@ -1769,6 +1770,36 @@
         document.getElementById('cc-cp-ep').onclick = () => copyText(ep, 'Base URL');
         document.getElementById('cc-cp-key').onclick = () => copyText(keyReal, 'API Key');
         document.getElementById('cc-cp-m').onclick = () => copyText(appModel, '模型名');
+        return;
+      }
+
+      if (currentClientTab === 'antigravity-cli') {
+        const agyModel = selectedModel.toLowerCase().includes('gemini')
+          ? selectedModel
+          : (allModels.find((m) => m.includes('gemini-4-neon-high')) || allModels.find((m) => m.toLowerCase().includes('gemini')) || selectedModel);
+        const agyPs = `$env:GOOGLE_GEMINI_BASE_URL = "${origin}"\n$env:GEMINI_API_KEY = "${keyReal}"\nagy --settings '{"modelProvider":"gemini"}' --model "${agyModel}"`;
+        const agySh = `export GOOGLE_GEMINI_BASE_URL="${origin}"\nexport GEMINI_API_KEY="${keyReal}"\nagy --settings '{"modelProvider":"gemini"}' --model "${agyModel}"`;
+        const agySettings = JSON.stringify({
+          modelProvider: 'gemini',
+          customModelsConfig: {
+            customModels: {
+              [agyModel]: {
+                modelName: `gemini-api://${origin}/models/${agyModel}`,
+                label: `CLIProxyAPI: ${agyModel}`,
+              },
+            },
+          },
+        }, null, 2);
+        box.innerHTML = `
+          <div class="cpa-ext-muted">方式 1：Windows PowerShell 临时会话直接运行（不改动本地 <code>settings.json</code>）</div>
+          ${codeBlockHtml(agyPs, 'code-agy-ps', 'Antigravity CLI PowerShell 命令')}
+          <div class="cpa-ext-muted" style="margin-top:12px">方式 2：Bash / macOS / Linux 临时会话直接运行</div>
+          ${codeBlockHtml(agySh, 'code-agy-sh', 'Antigravity CLI Bash 命令')}
+          <div class="cpa-ext-muted" style="margin-top:12px">方式 3：持久化写入 <code>~/.gemini/antigravity-cli/settings.json</code>（需同时在系统或 Shell 环境变量中导出 <code>GOOGLE_GEMINI_BASE_URL</code> 与 <code>GEMINI_API_KEY</code>）</div>
+          ${codeBlockHtml(agySettings, 'code-agy-json', 'antigravity-cli/settings.json')}
+          <p class="cpa-ext-muted" style="margin:10px 0 0">提示：Antigravity CLI（<code>agy</code>）不读取 <code>.env</code> 文件，必须通过环境变量导出 <code>GOOGLE_GEMINI_BASE_URL</code>（末尾不加 <code>/v1</code>）与 <code>GEMINI_API_KEY</code>，且需配合 <code>"modelProvider": "gemini"</code> 生效；移除 <code>modelProvider</code> 即可恢复 Google 账号登录。</p>
+        `;
+        bindCopyButtons(box);
         return;
       }
 

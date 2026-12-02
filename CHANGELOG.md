@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v1.0.1] - 2026-12-02
+
+### Added
+- Added **Antigravity CLI (`agy`)** quick-start tab in the WebUI sidebar ("使用文档与快速接入") with PowerShell, Bash, and `~/.gemini/antigravity-cli/settings.json` (`modelProvider` + `customModelsConfig`) templates.
+- Added Antigravity CLI quick-start instructions to `README.md`.
+
 ## [v1.0.0] - 2026-12-02
 
 ### Added
