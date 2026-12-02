@@ -1912,7 +1912,7 @@
               ${quickAll.map(([appId, lbl]) => `<a class="cpa-ext-btn cpa-ext-btn-sm" href="${esc(buildCCSwitchUrl(appId, keyReal, pickModelForApp(appId)))}">${esc(lbl)}</a>`).join('')}
             </div>
           </div>
-          <p class="cpa-ext-muted" style="margin:10px 0 0">提示：Antigravity（<code>agy</code>）导入链接已自动附带 <code>"modelProvider": "gemini"</code> 与当前地址 <code>${esc(origin)}</code>（末尾不加 <code>/v1</code>）；在 CC Switch 激活后请重启终端，如仍报 <code>User location is not supported</code> 说明终端未走中转站，请核对 <code>~/.gemini/antigravity-cli/settings.json</code> 含 <code>"modelProvider": "gemini"</code> 或使用「Antigravity CLI (agy)」标签页的环境变量启动命令。</p>
+          <p class="cpa-ext-muted" style="margin:10px 0 0">提示：Antigravity（<code>agy</code>）导入链接已自动附带 <code>"modelProvider": "gemini"</code> 与当前地址 <code>${esc(origin)}</code>（末尾不加 <code>/v1</code>）；使用 CC Switch 隔离终端时，<code>agy</code> 要求非本机网关必须为 <code>https://</code>（明文 <code>http://</code> 请在 CC Switch 中开启「本地代理」或部署公网 HTTPS）。</p>
         `;
         box.querySelectorAll('[data-ccapp]').forEach((b) => {
           b.onclick = () => { ccSwitchApp = b.getAttribute('data-ccapp'); renderClientPanel(); };

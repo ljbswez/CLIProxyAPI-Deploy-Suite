@@ -1,0 +1,16 @@
+# Automatic Let's Encrypt HTTPS reverse proxy for CLIProxyAPI Deploy Suite
+# Replace `YOUR_DOMAIN_OR_IP.sslip.io` with your domain (or `<vps-ip-with-dashes>.sslip.io`).
+{
+    admin off
+    persist_config off
+}
+
+YOUR_DOMAIN_OR_IP.sslip.io {
+    reverse_proxy 127.0.0.1:18317 {
+        flush_interval -1
+        transport http {
+            read_timeout 3600s
+            write_timeout 3600s
+        }
+    }
+}

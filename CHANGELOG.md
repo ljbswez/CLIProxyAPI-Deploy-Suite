@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v1.2.1] - 2026-12-03
+
+### Added
+- **Public HTTPS Reverse Tunnel Templates (`deploy/public-tunnel/`)**: Added Caddy automatic Let's Encrypt HTTPS `Caddyfile.example`, resilient `/sub-manager/healthz`-backed `tunnel.py`, systemd unit template, and full setup guide.
+- **Antigravity CLI (`agy`) Bare Model Aliases**: Added default `oauth.model-alias.antigravity` mappings in `config/config.example.yaml` (`gemini-4-neon`, `gemini-4-carbon`, `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.7-flash`, `gemini-4-argon`).
+
+### Fixed
+- Included Base64 `config` (`"modelProvider": "gemini"`) in CC Switch `app=agy` one-click import links and documented the HTTPS / CC Switch Local Proxy requirement for Antigravity Enterprise Gateway isolated terminals.
+
 ## [v1.2.0] - 2026-12-03
 
 ### Added
