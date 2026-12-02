@@ -1,0 +1,41 @@
+config-version: 8
+server:
+  host: ""
+  port: 8317
+  shutdown-timeout: 20
+  discovery:
+    enabled: false
+management:
+  allow-remote: true
+  # Replace with a strong secret (or run ./scripts/init.sh). CLIProxyAPI auto-hashes plaintext on first startup.
+  secret-key: "CHANGE_ME_MANAGEMENT_SECRET"
+  disable-control-panel: false
+  disable-auto-update-panel: false
+  panel-github-repository: https://github.com/router-for-me/Cli-Proxy-API-Management-Center
+access:
+  api-keys:
+    - "sk-cpa-CHANGE_ME_CLIENT_API_KEY"
+requests:
+  proxy-url: http://jp-proxy:7890
+  tls-handshake-timeout-seconds: 20
+oauth:
+  auth-dir: /CLIProxyAPI/auths
+routing:
+  strategy: round-robin
+  retry:
+    request-retry: 2
+    max-retry-credentials: 1
+    max-retry-interval: 10
+observability:
+  logs:
+    debug: false
+    logging-to-file: true
+    request-log: true
+    logs-max-total-size-mb: 100
+    error-logs-max-files: 10
+  usage:
+    usage-statistics-enabled: true
+plugins:
+  enabled: true
+  dir: /CLIProxyAPI/plugins
+  configs: {}

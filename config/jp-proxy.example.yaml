@@ -1,0 +1,22 @@
+mixed-port: 7890
+allow-lan: true
+bind-address: '*'
+mode: rule
+log-level: warning
+ipv6: false
+external-controller: 0.0.0.0:9090
+secret: "CHANGE_ME_MIHOMO_SECRET"
+profile:
+  store-selected: true
+  store-fake-ip: false
+
+# Subscription providers and per-group multi-port listeners (7891, 7892, ...)
+# are managed automatically from the WebUI: 代理管理 -> 订阅导入与分组.
+proxy-groups:
+  - name: "🎯 中转站出口"
+    type: select
+    proxies:
+      - DIRECT
+
+rules:
+  - "MATCH,🎯 中转站出口"

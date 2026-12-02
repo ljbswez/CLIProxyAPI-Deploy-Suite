@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check Python syntax
+        run: python3 -m py_compile sub-manager/server.py
+
+      - name: Check JavaScript syntax
+        run: |
+          node --check gateway/gateway.js
+          node --check sub-manager/sidebar-plugin.js
+
+      - name: Check shell scripts syntax
+        run: bash -n scripts/init.sh scripts/package-release.sh
+
+      - name: Validate Docker Compose schema
+        run: |
+          cp .env.example .env
+          docker compose config -q
+
+      - name: Build gateway and sub-manager images
+        run: |
+          docker build -t cliproxyapi-gateway:ci ./gateway
+          docker build -t cliproxyapi-sub-manager:ci ./sub-manager
+
+      - name: Secret leak guard
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+          patterns = [
+              r"gh[opsu]_[A-Za-z0-9]{20,}",
+              r"github_pat_[A-Za-z0-9_]{20,}",
+              r"\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}",
+              r"sk-cpa-(?!CHANGE_ME)[A-Za-z0-9_-]{16,}",
+          ]
+          bad = []
+          for p in pathlib.Path(".").rglob("*"):
+              if ".git" in p.parts or not p.is_file():
+                  continue
+              txt = p.read_text(encoding="utf-8", errors="ignore")
+              for pat in patterns:
+                  if re.search(pat, txt):
+                      bad.append((str(p), pat))
+          if bad:
+              print("Potential secret leak detected:", bad)
+              sys.exit(1)
+          print("Secret leak check passed.")
+          PY

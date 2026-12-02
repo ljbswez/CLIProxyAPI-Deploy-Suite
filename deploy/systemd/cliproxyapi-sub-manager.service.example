@@ -1,0 +1,20 @@
+[Unit]
+Description=CLIProxyAPI Internal Subscription & Proxy Manager API
+After=network-online.target docker.service
+
+[Service]
+Type=simple
+WorkingDirectory=/path/to/CLIProxyAPI-Deploy-Suite
+ExecStart=/usr/bin/python3 /path/to/CLIProxyAPI-Deploy-Suite/sub-manager/server.py
+Restart=always
+RestartSec=3
+Environment=DATA_DIR=/path/to/CLIProxyAPI-Deploy-Suite/data
+Environment=MIHOMO_API=http://127.0.0.1:8318
+Environment=CPA_API=http://127.0.0.1:18317
+Environment=SUB_MGR_HOST=127.0.0.1
+Environment=SUB_MGR_PORT=8319
+Environment=JP_PROXY_HOST=
+Environment=JP_PROXY_CONTAINER=cliproxyapi-deploy-suite-jp-proxy-1
+
+[Install]
+WantedBy=default.target

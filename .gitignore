@@ -1,0 +1,28 @@
+# Runtime data, credentials, and secrets (NEVER commit)
+.env
+data/
+auths/
+logs/
+plugins/
+static/
+backups/
+.deployment/
+dist/
+*.env
+!*.env.example
+access-credentials.json
+subscriptions.json
+custom-proxies.json
+proxy-test-cache.json
+config.yaml
+*.bak
+*.bak-*
+
+# Python / Node / OS artifacts
+__pycache__/
+*.py[cod]
+node_modules/
+.DS_Store
+Thumbs.db
+*.tar.gz
+*.zip

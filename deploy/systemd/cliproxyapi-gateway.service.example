@@ -1,0 +1,20 @@
+[Unit]
+Description=CLIProxyAPI Unified LAN Gateway
+After=network-online.target docker.service cliproxyapi-sub-manager.service
+
+[Service]
+Type=simple
+WorkingDirectory=/path/to/CLIProxyAPI-Deploy-Suite
+ExecStart=/usr/bin/node /path/to/CLIProxyAPI-Deploy-Suite/gateway/gateway.js
+Restart=always
+RestartSec=2
+Environment=GATEWAY_HOST=0.0.0.0
+Environment=GATEWAY_PORT=8317
+Environment=CPA_UPSTREAM_HOST=127.0.0.1
+Environment=CPA_UPSTREAM_PORT=18317
+Environment=SUB_UPSTREAM_HOST=127.0.0.1
+Environment=SUB_UPSTREAM_PORT=8319
+Environment=AUTO_INJECT_SIDEBAR=true
+
+[Install]
+WantedBy=default.target

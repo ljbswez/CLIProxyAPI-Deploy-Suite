@@ -1,0 +1,110 @@
+name: cliproxyapi-deploy-suite
+
+services:
+  jp-proxy:
+    image: ${MIHOMO_IMAGE:-metacubex/mihomo:v1.19.34}
+    restart: unless-stopped
+    volumes:
+      - ./data/jp-proxy:/root/.config/mihomo
+    environment:
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      ALL_PROXY: ""
+      http_proxy: ""
+      https_proxy: ""
+      all_proxy: ""
+      NO_PROXY: "*"
+      no_proxy: "*"
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  cli-proxy-api:
+    image: ${CPA_IMAGE:-eceasy/cli-proxy-api:v8.1.11}
+    restart: unless-stopped
+    depends_on:
+      jp-proxy:
+        condition: service_started
+    env_file:
+      - path: ./data/github.env
+        required: false
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      HTTP_PROXY: http://jp-proxy:7890
+      HTTPS_PROXY: http://jp-proxy:7890
+      ALL_PROXY: http://jp-proxy:7890
+      http_proxy: http://jp-proxy:7890
+      https_proxy: http://jp-proxy:7890
+      all_proxy: http://jp-proxy:7890
+      NO_PROXY: localhost,127.0.0.1,::1,jp-proxy,cli-proxy-api,sub-manager,gateway
+      no_proxy: localhost,127.0.0.1,::1,jp-proxy,cli-proxy-api,sub-manager,gateway
+      HOME: /CLIProxyAPI
+    volumes:
+      - ./data/config.yaml:/CLIProxyAPI/config.yaml
+      - ./data/auths:/CLIProxyAPI/auths
+      - ./data/logs:/CLIProxyAPI/logs
+      - ./data/plugins:/CLIProxyAPI/plugins
+      - ./data/static:/CLIProxyAPI/static
+    user: "${PUID:-1000}:${PGID:-1000}"
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  sub-manager:
+    build:
+      context: ./sub-manager
+    restart: unless-stopped
+    depends_on:
+      jp-proxy:
+        condition: service_started
+      cli-proxy-api:
+        condition: service_started
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      MIHOMO_API: http://jp-proxy:9090
+      CPA_API: http://cli-proxy-api:8317
+      SUB_MGR_HOST: 0.0.0.0
+      SUB_MGR_PORT: "8319"
+      SUB_MGR_LAN_IP: ${PUBLIC_HOST:-}
+      JP_PROXY_DIR: /data/jp-proxy
+      CREDS_FILE: /data/access-credentials.json
+      AUTHS_DIR: /data/auths
+      JP_PROXY_HOST: jp-proxy
+    volumes:
+      - ./data:/data
+    user: "${PUID:-1000}:${PGID:-1000}"
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  gateway:
+    build:
+      context: ./gateway
+    restart: unless-stopped
+    depends_on:
+      cli-proxy-api:
+        condition: service_started
+      sub-manager:
+        condition: service_started
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      GATEWAY_HOST: 0.0.0.0
+      GATEWAY_PORT: "8317"
+      CPA_UPSTREAM_HOST: cli-proxy-api
+      CPA_UPSTREAM_PORT: "8317"
+      SUB_UPSTREAM_HOST: sub-manager
+      SUB_UPSTREAM_PORT: "8319"
+      AUTO_INJECT_SIDEBAR: "true"
+    ports:
+      - "${GATEWAY_BIND:-0.0.0.0}:${GATEWAY_PORT:-8317}:8317"
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

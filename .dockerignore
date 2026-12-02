@@ -1,0 +1,12 @@
+.git
+.github
+.env
+data
+dist
+docs
+deploy
+scripts
+*.md
+*.bak
+__pycache__
+node_modules
